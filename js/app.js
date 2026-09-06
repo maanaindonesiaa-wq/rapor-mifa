@@ -17,7 +17,9 @@ var CORE_METRICS = [
   { key:'strength',   label:'Strength',          ref:'Acuan: Push Up 30 detik' },
   { key:'endurance',  label:'Endurance',         ref:'Acuan: Sprint 20 meter (repetisi)' },
   { key:'power',      label:'Power',             ref:'Acuan: Standing Board Jump' },
-  { key:'agility',    label:'Agility',           ref:'Acuan: Illinois Run' }
+  { key:'agility',    label:'Agility',           ref:'Acuan: Illinois Run' },
+  { key:'flexibility', label:'Flexibility',      ref:'Acuan: Sit and Reach Test' },
+  { key:'balance',    label:'Balance',           ref:'Acuan: Stork Balance Stand Test' }
 ];
 var GK_METRICS = [
   { key:'gkReaksiDive',       label:'Reaksi Dive',        ref:'Acuan: kecepatan reaksi menjatuhkan diri' },
@@ -330,7 +332,12 @@ function computeAggregateStats(students){
     var attSnaps = results[0], asmSnaps = results[1];
     var totalSesi=0, totalHadir=0;
     attSnaps.forEach(function(snap){
-      snap.forEach(function(doc){ totalSesi++; if(doc.data().status==='Hadir') totalHadir++; });
+      snap.forEach(function(doc){
+        var st = doc.data().status;
+        if(st==='Libur') return;
+        totalSesi++;
+        if(st==='Hadir') totalHadir++;
+      });
     });
     var avgs = [];
     asmSnaps.forEach(function(doc, i){
@@ -588,10 +595,11 @@ function studentSummary(studentId){
     var att = attSnap.docs.map(function(d){ return d.data(); });
     var asm = asmDoc.exists ? asmDoc.data() : {};
     var coach = pelatihCache.find(function(p){ return p.id===s.pelatihId; });
-    var counts={Hadir:0,Izin:0,Sakit:0,Alpa:0};
+    var counts={Hadir:0,Izin:0,Sakit:0,Alpa:0,Libur:0};
     att.forEach(function(a){ counts[a.status]=(counts[a.status]||0)+1; });
     var total=att.length;
-    var pct = total? Math.round(counts.Hadir/total*100):0;
+    var efektif = total - counts.Libur;
+    var pct = efektif? Math.round(counts.Hadir/efektif*100):0;
     var isGk = s.posisi==='Kiper';
     var metrics = CORE_METRICS.concat(isGk?GK_METRICS:[]);
     var vals = metrics.map(function(m){ return asm[m.key]||0; });
@@ -618,11 +626,16 @@ function renderCetakPreview(studentId){
       '<span class="pill"><i style="background:#C98A00"></i>Izin '+d.counts.Izin+'</span>'+
       '<span class="pill"><i style="background:#7A1F00"></i>Sakit '+d.counts.Sakit+'</span>'+
       '<span class="pill"><i style="background:#C43B2F"></i>Alpa '+d.counts.Alpa+'</span>'+
+      '<span class="pill"><i style="background:#8A94A0"></i>Libur '+d.counts.Libur+'</span>'+
       '<span class="pill">Persentase hadir '+d.pct+'%</span>';
     document.getElementById('cNilai').innerHTML = d.metrics.map(function(m){
       return '<tr><td>'+m.label+'</td><td>'+(d.assessment[m.key]||0)+'</td></tr>';
     }).join('');
     document.getElementById('cGrade').innerHTML = 'Rata-rata: <b>'+d.avg+'/100</b> · Predikat: <b>'+d.grade.l+' — '+d.grade.t+'</b>';
+    var turnamen = Array.isArray(d.assessment.turnamen) ? d.assessment.turnamen : [];
+    document.getElementById('cTurnamen').innerHTML = turnamen.length ? turnamen.map(function(t){
+      return '<tr><td>'+(t.tahun||'–')+'</td><td>'+t.nama+'</td><td>'+(t.keterangan||'–')+'</td></tr>';
+    }).join('') : '<tr><td colspan="3" class="log-empty">Belum ada turnamen yang dicatat.</td></tr>';
   }).catch(function(err){ toast('Gagal memuat pratinjau rapor: '+mapAuthError(err), true); });
 }
 
@@ -633,6 +646,7 @@ document.getElementById('cetakBtn').addEventListener('click', function(){
   studentSummary(studentId).then(function(d){
     if(!d) return;
     var s=d.student;
+    var turnamen = Array.isArray(d.assessment.turnamen) ? d.assessment.turnamen : [];
     var html =
       '<div class="ps-head"><div><h1>RAPOR SISWA</h1><p>'+CONFIG.academyName+' · Regional '+(s.regional||'–')+' · Dicetak '+new Date().toLocaleDateString('id-ID',{day:'2-digit',month:'long',year:'numeric'})+'</p></div></div>'+
       '<div class="ps-body">'+
@@ -646,18 +660,24 @@ document.getElementById('cetakBtn').addEventListener('click', function(){
         '</dl></div>'+
       '</div>'+
       '<div class="ps-section-title">Rekap Presensi ('+d.total+' sesi tercatat)</div>'+
-      '<table class="ps-table"><thead><tr><th>Hadir</th><th>Izin</th><th>Sakit</th><th>Alpa</th><th>% Kehadiran</th></tr></thead>'+
-      '<tbody><tr><td>'+d.counts.Hadir+'</td><td>'+d.counts.Izin+'</td><td>'+d.counts.Sakit+'</td><td>'+d.counts.Alpa+'</td><td>'+d.pct+'%</td></tr></tbody></table>'+
+      '<table class="ps-table"><thead><tr><th>Hadir</th><th>Izin</th><th>Sakit</th><th>Alpa</th><th>Libur</th><th>% Kehadiran</th></tr></thead>'+
+      '<tbody><tr><td>'+d.counts.Hadir+'</td><td>'+d.counts.Izin+'</td><td>'+d.counts.Sakit+'</td><td>'+d.counts.Alpa+'</td><td>'+d.counts.Libur+'</td><td>'+d.pct+'%</td></tr></tbody></table>'+
       '<div class="ps-section-title">Penilaian Teknik &amp; Fisik</div>'+
       '<table class="ps-table"><thead><tr><th>Aspek</th><th>Nilai (0–100)</th></tr></thead><tbody>'+
         d.metrics.map(function(m){ return '<tr><td>'+m.label+'</td><td>'+(d.assessment[m.key]||0)+'</td></tr>'; }).join('')+
       '</tbody></table>'+
       '<p style="margin-top:14px;font-family:\'IBM Plex Mono\',monospace;font-size:12px">Rata-rata Nilai: <span class="ps-grade">'+d.grade.l+'</span> ('+d.avg+'/100 — '+d.grade.t+')</p>'+
+      '<div class="ps-section-title">Turnamen yang Pernah Diikuti</div>'+
+      (turnamen.length ?
+        '<table class="ps-table"><thead><tr><th>Tahun</th><th>Turnamen</th><th>Hasil / Keterangan</th></tr></thead><tbody>'+
+          turnamen.map(function(t){ return '<tr><td>'+(t.tahun||'–')+'</td><td>'+t.nama+'</td><td>'+(t.keterangan||'–')+'</td></tr>'; }).join('')+
+        '</tbody></table>'
+        : '<p style="font-size:12px;color:#5C6975">Belum ada turnamen yang dicatat.</p>')+
       '<div class="ps-section-title">Catatan Pelatih</div>'+
       '<p style="font-size:12px;line-height:1.6">'+(d.assessment.catatan ? d.assessment.catatan : '–')+'</p>'+
       '<div class="ps-sign">'+
-        '<div><div class="line">Adv. M. Anas Amrullah, S.H., CBPIR., CGR.</div></div>'+
-        '<div><div class="line">Coach<br>'+(d.coach?d.coach.nama:'–')+'</div></div>'+
+        '<div><div class="line">Admin Akademi</div></div>'+
+        '<div><div class="line">Pelatih<br>'+(d.coach?d.coach.nama:'–')+'</div></div>'+
         '<div><div class="line">Orang Tua / Wali</div></div>'+
       '</div>';
     document.getElementById('printSheet').innerHTML = html;
@@ -726,8 +746,8 @@ function delAttendance(studentId, entryId){
     .then(function(){ renderBeranda(); })
     .catch(function(err){ toast('Gagal menghapus catatan: '+mapAuthError(err), true); });
 }
-var STATUS_CLASS={Hadir:'status-hadir',Izin:'status-izin',Sakit:'status-sakit',Alpa:'status-alpa'};
-var STATUS_DOT={Hadir:'#2E7D46',Izin:'#C98A00',Sakit:'#7A1F00',Alpa:'#C43B2F'};
+var STATUS_CLASS={Hadir:'status-hadir',Izin:'status-izin',Sakit:'status-sakit',Alpa:'status-alpa',Libur:'status-libur'};
+var STATUS_DOT={Hadir:'#2E7D46',Izin:'#C98A00',Sakit:'#7A1F00',Alpa:'#C43B2F',Libur:'#8A94A0'};
 
 function listenAttendance(studentId){
   if(attendanceUnsub) attendanceUnsub();
@@ -748,10 +768,11 @@ function renderAttendanceList(studentId, att){
     }).join('');
     log.querySelectorAll('[data-del]').forEach(function(b){ b.addEventListener('click', function(){ delAttendance(studentId, b.getAttribute('data-del')); }); });
   }
-  var counts={Hadir:0,Izin:0,Sakit:0,Alpa:0};
+  var counts={Hadir:0,Izin:0,Sakit:0,Alpa:0,Libur:0};
   att.forEach(function(a){ counts[a.status]=(counts[a.status]||0)+1; });
   var total=att.length;
-  var pct = total? Math.round(counts.Hadir/total*100):0;
+  var efektif = total - counts.Libur;
+  var pct = efektif? Math.round(counts.Hadir/efektif*100):0;
   var circumference=264;
   document.getElementById('ringFg').setAttribute('stroke-dashoffset', circumference-(circumference*pct/100));
   document.getElementById('ringText').textContent=pct+'%';
@@ -767,6 +788,8 @@ function metricRow(m, value){
 }
 function renderAssessment(student){
   document.getElementById('coreMetrics').innerHTML = CORE_METRICS.map(function(m){ return metricRow(m, 50); }).join('');
+  turnamenList = [];
+  renderTurnamenList();
   db.collection('assessments').doc(student.id).get().then(function(doc){
     var asm = doc.exists ? doc.data() : {};
     var isGk = student.posisi==='Kiper';
@@ -774,10 +797,39 @@ function renderAssessment(student){
     document.getElementById('gkCard').style.display = isGk?'block':'none';
     if(isGk){ document.getElementById('gkMetrics').innerHTML = GK_METRICS.map(function(m){ return metricRow(m, asm[m.key]!=null?asm[m.key]:50); }).join(''); }
     document.getElementById('vCatatan').value = asm.catatan || '';
+    turnamenList = Array.isArray(asm.turnamen) ? asm.turnamen.slice() : [];
+    renderTurnamenList();
     bindMetricInputs();
     updateResult(student);
   }).catch(function(err){ toast('Gagal memuat penilaian: '+mapAuthError(err), true); });
 }
+
+/* ---- Turnamen (isi manual) ---- */
+var turnamenList = [];
+function renderTurnamenList(){
+  var log = document.getElementById('turnamenLog');
+  if(!turnamenList.length){ log.innerHTML='<tr><td colspan="4" class="log-empty">Belum ada turnamen yang dicatat.</td></tr>'; return; }
+  log.innerHTML = turnamenList.map(function(t, i){
+    return '<tr><td>'+(t.tahun||'–')+'</td><td>'+t.nama+'</td><td>'+(t.keterangan||'–')+'</td>'+
+      '<td><button class="icon-btn row-del" data-idx="'+i+'" title="Hapus"><svg width="12" height="12" viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.6"/></svg></button></td></tr>';
+  }).join('');
+  log.querySelectorAll('[data-idx]').forEach(function(b){
+    b.addEventListener('click', function(){
+      turnamenList.splice(parseInt(b.getAttribute('data-idx'),10), 1);
+      renderTurnamenList();
+    });
+  });
+}
+document.getElementById('addTurnamen').addEventListener('click', function(){
+  var nama = document.getElementById('tNama').value.trim();
+  var tahun = document.getElementById('tTahun').value.trim();
+  var ket = document.getElementById('tKet').value.trim();
+  if(!nama){ document.getElementById('tNama').focus(); return; }
+  turnamenList.push({ nama:nama, tahun:tahun, keterangan:ket });
+  document.getElementById('tNama').value=''; document.getElementById('tTahun').value=''; document.getElementById('tKet').value='';
+  renderTurnamenList();
+});
+
 function bindMetricInputs(){
   document.querySelectorAll('#coreMetrics input[type=range], #gkMetrics input[type=range]').forEach(function(inp){
     inp.addEventListener('input', function(){
@@ -840,7 +892,7 @@ function drawRadar(items){
     var text=document.createElementNS(svgNS,'text');
     text.setAttribute('x',lp.x); text.setAttribute('y',lp.y+3); text.setAttribute('text-anchor','middle');
     text.setAttribute('font-family','IBM Plex Mono'); text.setAttribute('font-size','8.4'); text.setAttribute('fill','#5C6975');
-    text.textContent = items[i].label.length>10 ? items[i].label.split('/')[0].trim().slice(0,9) : items[i].label;
+    text.textContent = items[i].label.indexOf('/')>-1 ? items[i].label.split('/')[0].trim() : items[i].label;
     svg.appendChild(text);
   }
   var dataPts=[];
@@ -861,6 +913,7 @@ document.getElementById('saveAssessment').addEventListener('click', function(){
   var record={};
   CORE_METRICS.concat(GK_METRICS).forEach(function(m){ record[m.key]= vals[m.key]!=null ? vals[m.key] : 0; });
   record.catatan = document.getElementById('vCatatan').value.trim();
+  record.turnamen = turnamenList;
   record.updatedAt = firebase.firestore.FieldValue.serverTimestamp();
   record.updatedBy = currentUser.uid;
   var btn = document.getElementById('saveAssessment');
