@@ -393,4 +393,4 @@ table.nilai td{ padding:8px 8px; font-size:13px; border-bottom:1px solid var(--l
   transition:all .25s ease; box-shadow:0 10px 30px -10px rgba(0,0,0,.4);
 }
 .toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
-.toast.is-error{ background:var(--bad);}
+.toast.is-error{ background:var(--bad); }
